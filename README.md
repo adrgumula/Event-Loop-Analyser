@@ -2,7 +2,11 @@
 
 Find out which integration freezes Home Assistant, down to the file, function and line.
 
-Home Assistant does most of its work in one queue, the event loop. When one integration holds it, everything else waits: automations, dashboards and device updates. This custom integration watches the event loop from its own page in the sidebar. Press **Start**, use Home Assistant as usual, press **Stop**, and the report names what froze it.s
+Home Assistant does most of its work in one queue, the event loop. When one integration holds it, everything else waits: automations, dashboards and device updates. This custom integration watches the event loop from its own page in the sidebar. Press **Start**, use Home Assistant as usual, press **Stop**, and the report names what froze it.
+
+![A report that names the main culprit and ranks the top 7 integrations](docs/screenshot.png)
+
+*The screenshot shows test integrations that were made slow on purpose.*
 
 ## Features
 
@@ -28,7 +32,7 @@ It has been tested with Home Assistant 2026.12.1 in Docker. It has not been test
 HACS is built into Home Assistant as the Marketplace since version 2026.11.
 
 1. Go to **Settings > Marketplace** and select **Add from link**.
-2. Enter `https://github.com/YOUR-USERNAME/YOUR-REPOSITORY` and select **Add**. Home Assistant may ask you to connect a GitHub account.
+2. Enter `https://github.com/adrgumula/Event-Loop-Analyser` and select **Add**. Home Assistant may ask you to connect a GitHub account.
 3. Open **Event Loop Profiler** in the list and install it.
 4. Restart Home Assistant if it asks you to.
 
@@ -114,7 +118,7 @@ pip install homeassistant pytest pytest-asyncio
 pytest
 ```
 
-Found a problem? Open an issue in this repository, with your Home Assistant version and a saved report.
+Found a problem? [Open an issue](https://github.com/adrgumula/Event-Loop-Analyser/issues), with your Home Assistant version and a saved report.
 
 ## License
 
