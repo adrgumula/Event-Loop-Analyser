@@ -1,7 +1,9 @@
 {
   "domain": "event_loop_profiler",
   "name": "Event Loop Profiler",
-  "codeowners": [],
+  "codeowners": [
+    "@adrgumula"
+  ],
   "config_flow": true,
   "dependencies": [
     "frontend",
@@ -9,9 +11,11 @@
     "panel_custom",
     "websocket_api"
   ],
+  "documentation": "https://github.com/adrgumula/Event-Loop-Analyser",
   "integration_type": "service",
   "iot_class": "calculated",
+  "issue_tracker": "https://github.com/adrgumula/Event-Loop-Analyser/issues",
   "requirements": [],
   "single_config_entry": true,
-  "version": "0.2.1"
+  "version": "0.2.2"
 }
