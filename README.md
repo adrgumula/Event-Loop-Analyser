@@ -2,11 +2,7 @@
 
 Find out which integration freezes Home Assistant, down to the file, function and line.
 
-Home Assistant does most of its work in one queue, the event loop. When one integration holds it, everything else waits: automations, dashboards and device updates. This custom integration watches the event loop from its own page in the sidebar. Press **Start**, use Home Assistant as usual, press **Stop**, and the report names what froze it.
-
-![A report that names the main culprit and ranks the top 7 integrations](docs/screenshot.png)
-
-*The screenshot shows test integrations that were made slow on purpose.*
+Home Assistant does most of its work in one queue, the event loop. When one integration holds it, everything else waits: automations, dashboards and device updates. This custom integration watches the event loop from its own page in the sidebar. Press **Start**, use Home Assistant as usual, press **Stop**, and the report names what froze it.s
 
 ## Features
 
