@@ -29,6 +29,23 @@ class DeepModeUnavailable(Exception):
 type EventKey = tuple[str | None, CodeType | str]
 
 
+def leading_groups(groups: list[dict[str, Any]], limit: int) -> list[dict[str, Any]]:
+    """Return the groups that lead in total time, longest event or count.
+
+    Each order keeps its own first ones, so a table that is sorted by any of them
+    starts with the right rows. The most total time comes first.
+    """
+    kept: set[int] = set()
+    for order in ("total", "longest", "count"):
+        ranked = sorted(
+            range(len(groups)), key=lambda index: groups[index][order], reverse=True
+        )
+        kept.update(ranked[:limit])
+    return sorted(
+        (groups[index] for index in kept), key=lambda item: item["total"], reverse=True
+    )
+
+
 class EventLog:
     """The events that were shorter than the delay level.
 

@@ -24,6 +24,7 @@ from custom_components.event_loop_profiler.deep import (
     CallbackTimer,
     DeepModeUnavailable,
     EventLog,
+    leading_groups,
 )
 from custom_components.event_loop_profiler.watcher import Freeze, Watcher
 
@@ -305,6 +306,22 @@ def test_event_log_is_bounded():
     assert len(log.recent) == EVENTS_KEPT
     assert len(log.groups) == MAX_EVENT_GROUPS + 1
     assert log.groups[(None, "other")][0] == 1000
+
+
+def test_leading_groups_keep_the_first_of_every_order():
+    groups = [
+        {"name": "rare", "total": 0.1, "longest": 0.1, "count": 1},
+        {"name": "small", "total": 0.2, "longest": 0.01, "count": 2},
+        {"name": "often", "total": 0.3, "longest": 0.001, "count": 900},
+        {"name": "most", "total": 0.9, "longest": 0.05, "count": 30},
+    ]
+    assert [item["name"] for item in leading_groups(groups, 1)] == [
+        "most",
+        "often",
+        "rare",
+    ]
+    assert len(leading_groups(groups, 10)) == 4
+    assert leading_groups([], 10) == []
 
 
 def test_knows_which_events_were_counted_as_freezes():

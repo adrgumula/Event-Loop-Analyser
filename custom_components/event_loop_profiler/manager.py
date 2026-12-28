@@ -48,7 +48,13 @@ from .const import (
     STATE_RUNNING,
     TOP_CAUSES,
 )
-from .deep import CallbackTimer, DeepModeUnavailable, EventKey, EventLog
+from .deep import (
+    CallbackTimer,
+    DeepModeUnavailable,
+    EventKey,
+    EventLog,
+    leading_groups,
+)
 from .watcher import Freeze, Watcher
 
 _LOGGER = logging.getLogger(__name__)
@@ -441,21 +447,20 @@ class ProfilerManager:
             group["count"] += int(count)
             group["total"] += total
             group["longest"] = max(group["longest"], longest)
-        groups = sorted(merged.values(), key=lambda item: item["total"], reverse=True)
-        shown = 50 if live else 200
+        groups = leading_groups(list(merged.values()), 50 if live else 200)
         now, clock = time.time(), time.monotonic()
         recent = list(log.recent)
         return {
             "count": log.count,
             "listed": log.listed,
-            "sources": len(groups),
+            "sources": len(merged),
             "groups": [
                 {key: value for key, value in item.items() if key not in _SECONDS}
                 | {
                     "total_ms": round(item["total"] * 1000, 1),
                     "longest_ms": round(item["longest"] * 1000, 2),
                 }
-                for item in groups[:shown]
+                for item in groups
             ],
             "events": [
                 source(key)

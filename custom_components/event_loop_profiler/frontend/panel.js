@@ -79,7 +79,10 @@ a { color: var(--primary-color, #03a9f4); }
 .scroll { max-height: 420px; overflow: auto; margin: 8px 0 16px; border: 1px solid var(--divider-color, #e0e0e0); border-radius: 8px; }
 table { border-collapse: collapse; width: 100%; font-size: 13px; }
 th, td { text-align: left; padding: 6px 12px; border-bottom: 1px solid var(--divider-color, #e0e0e0); vertical-align: top; }
-th { position: sticky; top: 0; background: var(--card-background-color, #fff); font-weight: 500; }
+th button.sort { font-weight: 500; min-height: 32px; padding: 0 4px; margin: -4px -4px -4px 0; border: 0; border-radius: 4px; white-space: nowrap; }
+th button.sort:hover { background: var(--secondary-background-color, #f0f0f0); } th button.sort:focus-visible { outline-offset: -2px; }
+.sort span { display: inline-block; width: 12px; margin-left: 2px; }
+th { vertical-align: middle; position: sticky; top: 0; background: var(--card-background-color, #fff); font-weight: 500; }
 td.num, th.num { text-align: right; white-space: nowrap; } td.where { overflow-wrap: anywhere; min-width: 160px; }
 h3 { font-size: 14px; font-weight: 500; margin: 16px 0 0; }
 @media (max-width: 700px) { main { padding: 8px; gap: 8px; } }
@@ -138,6 +141,14 @@ function eventCount(count, report) {
   const digits = rate < 1 ? 2 : 1;
   const text = rate < 0.01 ? "<0.01" : rate.toLocaleString(undefined, { minimumFractionDigits: digits, maximumFractionDigits: digits });
   return `${count.toLocaleString()} (${text}/s)`;
+}
+
+/** The columns that the table by source can be sorted by, and the value that each one shows. */
+const SORTS = { Events: "count", Longest: "longest_ms", Total: "total_ms", Impact: "total_ms" };
+
+function sorted(groups, { by, up }) {
+  const field = SORTS[by];
+  return [...groups].sort((a, b) => up ? a[field] - b[field] : b[field] - a[field]);
 }
 
 /** Every event that is listed one by one, newest first. */
@@ -214,6 +225,7 @@ class EventLoopProfilerPanel extends HTMLElement {
     this.attachShadow({ mode: "open" });
     this._open = new Set();
     this._all = false;
+    this._sort = { by: "Total", up: false };
     this._busy = false;
     this._error = "";
     this._saved = null;
@@ -421,7 +433,7 @@ class EventLoopProfilerPanel extends HTMLElement {
     const live = this._status.state !== "idle";
     const report = live ? this._status.current : this._saved;
     // Redraw only on a change, so that a tap or a selection is not lost.
-    const key = JSON.stringify([report && { ...report, watched_ms: 0 }, live, this._all, this._status.state]);
+    const key = JSON.stringify([report && { ...report, watched_ms: 0 }, live, this._all, this._sort, this._status.state]);
     if (key === this._drawn) return;
     this._drawn = key;
     if (!report) {
@@ -430,7 +442,8 @@ class EventLoopProfilerPanel extends HTMLElement {
         el("p", { class: "quiet" }, "Press Start and use Home Assistant as usual. Press Stop when it has been slow, and the report will name what froze it.")));
       return;
     }
-    const scrolled = [...this._result.querySelectorAll(".scroll")].map((node) => node.scrollTop);
+    const scrolled = [...this._result.querySelectorAll(".scroll")].map((node) => [node.scrollTop, node.scrollLeft]);
+    const focused = this.shadowRoot.activeElement?.dataset?.sort;
     const cards = [];
     const top = report.causes[0];
     if (!report.freezes) {
@@ -459,14 +472,31 @@ class EventLoopProfilerPanel extends HTMLElement {
           : el("p", { class: "quiet" }, "Nothing was caught, so this scan is not kept in Earlier reports. Tick Verbose to record shorter events too.")));
     }
     this._result.replaceChildren(...cards);
-    this._result.querySelectorAll(".scroll").forEach((node, index) => { node.scrollTop = scrolled[index] || 0; });
+    this._result.querySelectorAll(".scroll").forEach((node, index) => { [node.scrollTop, node.scrollLeft] = scrolled[index] || [0, 0]; });
+    if (focused) this._result.querySelector(`[data-sort="${focused}"]`)?.focus({ preventScroll: true });
+  }
+
+  /** Sort the table by source. The same column again turns the order around. */
+  _sortBy(by) {
+    this._sort = { by, up: this._sort.by === by && !this._sort.up };
+    this._result.querySelector(".scroll").scrollTop = 0;
+    this._drawResult();
+  }
+
+  /** A column header that sorts. The arrow points up when the lowest value is first. */
+  _sortHead(by) {
+    const active = this._sort.by === by;
+    const up = active && this._sort.up;
+    return el("th", { class: "num", "aria-sort": active ? (up ? "ascending" : "descending") : "none" },
+      el("button", { class: "sort", "data-sort": by, title: `Sort by ${by}, ${active && !up ? "lowest" : "highest"} first`, onclick: () => this._sortBy(by) },
+        by, el("span", { "aria-hidden": "true" }, active ? (up ? "↑" : "↓") : "")));
   }
 
   /** Everything the event loop did, including what is below the delay level. */
   _verbose(report, live) {
     const { count, listed, sources, groups, events } = report.short;
     const table = (heads, rows) => el("div", { class: "scroll", tabindex: "0" }, el("table", {},
-      el("thead", {}, el("tr", {}, heads.map(([name, numeric]) => el("th", { class: numeric ? "num" : "" }, name)))),
+      el("thead", {}, el("tr", {}, heads.map((head) => Array.isArray(head) ? el("th", { class: head[1] ? "num" : "" }, head[0]) : head))),
       el("tbody", {}, rows)));
     const rows = allEvents(report);
     return el("div", { class: "card" },
@@ -474,8 +504,8 @@ class EventLoopProfilerPanel extends HTMLElement {
       el("p", { class: "quiet" }, `${plural(count, "event")} stayed below the delay level of ${report.threshold_ms} ms. They are skipped in the ranking above.`),
       el("p", { class: "quiet" }, `${report.causes.length ? "" : `${IMPACT} `}For events below the level, the line is where the function starts. Events shows how many there were and, in brackets, the average per second of watched time.`),
       el("h3", {}, "Below the delay level, by source"),
-      sources > groups.length ? el("p", { class: "quiet" }, `The ${groups.length} sources with the most time, of ${sources.toLocaleString()}.`) : null,
-      table([["Integration"], ["Where"], ["Events", 1], ["Longest", 1], ["Total", 1], ["Impact", 1]], groups.map((item) => el("tr", {},
+      sources > groups.length ? el("p", { class: "quiet" }, `Shown are ${groups.length} of ${sources.toLocaleString()} sources: those with the most events, the longest events or the most time in total.`) : null,
+      table([["Integration"], ["Where"], ...Object.keys(SORTS).map((by) => this._sortHead(by))], sorted(groups, this._sort).map((item) => el("tr", {},
         el("td", {}, item.name), el("td", { class: "where" }, where(item)), el("td", { class: "num" }, eventCount(item.count, report)),
         el("td", { class: "num" }, short(item.longest_ms)), el("td", { class: "num" }, short(item.total_ms)), el("td", { class: "num" }, impact(item.total_ms, report))))),
       el("h3", {}, "Event list, newest first"),
