@@ -33,7 +33,15 @@ input[type=number], select { font: inherit; font-size: 14px; height: 40px; paddi
   color: var(--primary-text-color, #212121); background: var(--card-background-color, #fff);
   border: 1px solid var(--outline-color, var(--divider-color, #bdbdbd)); }
 input[type=number] { width: 112px; }
-.fields { display: flex; flex-wrap: wrap; gap: 16px; align-items: end; margin-top: 16px; }
+.fields { display: flex; flex-wrap: wrap; gap: 16px; align-items: end; }
+.fields.levels { display: grid; grid-template-columns: repeat(3, minmax(0, 112px)); gap: 8px; } .levels input { width: 100%; }
+input[type=number]:disabled, select:disabled { opacity: .6; }
+.fields label.wide-field { flex: 1 1 220px; max-width: 320px; }
+.section { border-top: 1px solid var(--divider-color, #e0e0e0); margin-top: 16px; padding-top: 16px; }
+.section h2 { font-size: 14px; }
+.state { font-size: 16px; font-weight: 500; }
+.groups { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: 16px 32px; }
+.groups h2 { margin-bottom: 8px; }
 .dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; background: var(--disabled-color, #9e9e9e); }
 .dot.medium { background: var(--warning-color, #ffa600); } .dot.critical { background: var(--error-color, #db4437); }
 .dot.live { background: var(--success-color, #43a047); }
@@ -60,11 +68,12 @@ summary .arrow { display: inline-block; justify-self: center; line-height: 1; tr
 .actions { margin-top: 16px; }
 .result:empty { display: none; }
 a { color: var(--primary-color, #03a9f4); }
-.counters { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 0 8px; }
-.counter { display: grid; } .counter b { font-size: 18px; font-weight: 500; font-variant-numeric: tabular-nums; }
+.counters { display: grid; grid-template-columns: repeat(auto-fit, minmax(136px, 1fr)); gap: 8px; }
+.counter { display: grid; padding: 8px 12px; border-radius: 8px; background: var(--secondary-background-color, #f0f0f0); }
+.counter b { font-size: 24px; line-height: 1.3; font-weight: 500; font-variant-numeric: tabular-nums; }
 .counter small { font-size: 12px; color: var(--secondary-text-color, #616161); }
-.checks { display: flex; flex-wrap: wrap; gap: 0 24px; margin-top: 8px; }
-.checks label { display: flex; align-items: center; gap: 8px; min-height: 40px; cursor: pointer; }
+.check { display: flex; align-items: flex-start; gap: 8px; margin-top: 12px; padding: 4px 0; cursor: pointer; }
+.check input { margin: 3px 0 0; flex: none; width: 16px; height: 16px; } .check small { display: block; font-size: 12px; }
 .history.shown { box-shadow: inset 3px 0 var(--primary-color, #03a9f4); padding-left: 12px; }
 .result { scroll-margin-top: 72px; }
 .scroll { max-height: 420px; overflow: auto; margin: 8px 0 16px; border: 1px solid var(--divider-color, #e0e0e0); border-radius: 8px; }
@@ -119,6 +128,16 @@ function impact(totalMs, report) {
   const percent = Math.min(100, (100 * totalMs) / time);
   if (percent < 0.01) return "<0.01%";
   return `${percent < 1 ? percent.toFixed(2) : percent < 99.95 ? percent.toFixed(1) : "100"}%`;
+}
+
+/** How many events there were, then how many per second of watched time: 211 (5.2/s). */
+function eventCount(count, report) {
+  const seconds = (report.watched_ms ?? report.watched_s * 1000) / 1000;
+  if (!seconds || !count) return count.toLocaleString();
+  const rate = count / seconds;
+  const digits = rate < 1 ? 2 : 1;
+  const text = rate < 0.01 ? "<0.01" : rate.toLocaleString(undefined, { minimumFractionDigits: digits, maximumFractionDigits: digits });
+  return `${count.toLocaleString()} (${text}/s)`;
 }
 
 /** Every event that is listed one by one, newest first. */
@@ -177,9 +196,9 @@ function asText(report, everything) {
   if (report.system) lines.push(`Whole computer paused or busy: ${plural(report.system.freezes, "freeze")}, ${duration(report.system.total_ms)}`);
   for (const note of report.notes) lines.push(`Note: ${note}`);
   if (report.short && everything) {
-    lines.push("", `Below the delay level: ${plural(report.short.count, "event")}`, "", "By source (events, total, longest, impact):");
+    lines.push("", `Below the delay level: ${plural(report.short.count, "event")}`, "", "By source (events and average per second, total, longest, impact):");
     for (const item of report.short.groups) {
-      lines.push(`  ${item.count}  ${short(item.total_ms)}  ${short(item.longest_ms)}  ${impact(item.total_ms, report)}  ${item.name}: ${where(item)}`);
+      lines.push(`  ${eventCount(item.count, report)}  ${short(item.total_ms)}  ${short(item.longest_ms)}  ${impact(item.total_ms, report)}  ${item.name}: ${where(item)}`);
     }
     lines.push("", "Latest events of 1 ms or longer, newest first:");
     for (const item of allEvents(report)) lines.push(`  ${clock(item.at)}  ${short(item.ms)}  ${item.level}  ${item.name}: ${where(item)}`);
@@ -320,15 +339,18 @@ class EventLoopProfilerPanel extends HTMLElement {
     this._state.replaceChildren(el("span", { class: `dot ${status.state === "running" ? "live" : ""}` }), text);
   }
 
-  /** The numbers beside the buttons. */
+  /** The numbers of the scan that is running, or of the report that is shown. */
   _drawCounters() {
     const live = this._status.state !== "idle";
     const report = live ? this._status.current : this._saved;
     const limits = report || this._status.settings;
     const counter = (level, name, count, hint) => el("div", { class: "counter" },
-      el("span", {}, level ? el("span", { class: `dot ${level}` }) : null, el("b", {}, (count || 0).toLocaleString()), ` ${name}`),
+      el("span", {}, level ? el("span", { class: `dot ${level}` }) : null, name),
+      el("b", {}, (count || 0).toLocaleString()),
       el("small", {}, hint));
     const verbose = report ? report.verbose : this._status.settings.verbose;
+    this._countersTitle.textContent = live ? "Events in this scan"
+      : report ? `Events in the scan from ${new Date(report.started).toLocaleString()}` : "Events";
     this._counters.replaceChildren(
       counter("low", "Low", report?.severity.low, `${limits.threshold_ms} to ${limits.medium_ms - 1} ms`),
       counter("medium", "Medium", report?.severity.medium, `${limits.medium_ms} to ${limits.critical_ms - 1} ms`),
@@ -345,11 +367,13 @@ class EventLoopProfilerPanel extends HTMLElement {
     const idle = state === "idle";
     const button = (name, action, enabled, main) =>
       el("button", { class: main && enabled ? "main" : "", disabled: !enabled || this._busy, onclick: () => this._control(action) }, name);
-    this._state = el("div", { class: "quiet", "aria-live": "off" });
+    this._state = el("div", { class: "state", "aria-live": "off" });
+    this._countersTitle = el("h2");
     this._counters = el("div", { class: "counters" });
-    const check = (name, key, enabled) => el("label", {},
+    const check = (name, hint, key, enabled) => el("label", { class: "check" },
       el("input", { type: "checkbox", checked: settings[key], disabled: !enabled || this._busy,
-        onchange: (event) => this._setting(key, event.target.checked) }), name);
+        onchange: (event) => this._setting(key, event.target.checked) }),
+      el("span", {}, name, el("small", { class: "quiet" }, hint)));
     const number = (name, key) =>
       el("label", { class: "field" }, name,
         el("input", {
@@ -366,21 +390,27 @@ class EventLoopProfilerPanel extends HTMLElement {
     select.value = idle ? settings.mode : mode;
     this._top.replaceChildren(
       el("div", { class: "row spread" },
+        this._state,
         el("div", { class: "row" },
           button("Start", "start", idle, true),
           state === "paused" ? button("Resume", "resume", true, true) : button("Pause", "pause", state === "running"),
-          button("Stop", "stop", !idle, state === "running"),
-          this._counters),
-        this._state),
-      el("div", { class: "fields" },
-        el("label", { class: "field" }, "Mode", select),
-        number("Delay level (ms)", "threshold_ms"),
-        number("Medium from (ms)", "medium_ms"),
-        number("Critical from (ms)", "critical_ms")),
-      el("div", { class: "checks" },
-        check("Verbose, also list events below the delay level", "verbose", idle),
-        check("Continue after a restart", "resume_after_restart", true)),
+          button("Stop", "stop", !idle, state === "running"))),
       ...(this._error ? [el("p", { class: "error", role: "alert" }, this._error)] : []),
+      el("section", { class: "section" }, this._countersTitle, this._counters),
+      el("div", { class: "section" },
+        el("div", { class: "groups" },
+          el("section", {},
+            el("h2", {}, "How to scan"),
+            el("div", { class: "fields" }, el("label", { class: "field wide-field" }, "Mode", select)),
+            check("Continue after a restart", "Picks up the scan when Home Assistant starts again", "resume_after_restart", true)),
+          el("section", {},
+            el("h2", {}, "What to record"),
+            el("div", { class: "fields levels" },
+              number("Delay level (ms)", "threshold_ms"),
+              number("Medium from (ms)", "medium_ms"),
+              number("Critical from (ms)", "critical_ms")),
+            check("Verbose", "Also lists events below the delay level", "verbose", idle))),
+        idle ? null : el("p", { class: "quiet" }, "Press Stop to change the mode, the levels or Verbose.")),
     );
     this._drawState();
     this._drawCounters();
@@ -442,11 +472,11 @@ class EventLoopProfilerPanel extends HTMLElement {
     return el("div", { class: "card" },
       el("h2", {}, "Verbose: all events"),
       el("p", { class: "quiet" }, `${plural(count, "event")} stayed below the delay level of ${report.threshold_ms} ms. They are skipped in the ranking above.`),
-      el("p", { class: "quiet" }, `${report.causes.length ? "" : `${IMPACT} `}For events below the level, the line is where the function starts.`),
+      el("p", { class: "quiet" }, `${report.causes.length ? "" : `${IMPACT} `}For events below the level, the line is where the function starts. Events shows how many there were and, in brackets, the average per second of watched time.`),
       el("h3", {}, "Below the delay level, by source"),
       sources > groups.length ? el("p", { class: "quiet" }, `The ${groups.length} sources with the most time, of ${sources.toLocaleString()}.`) : null,
       table([["Integration"], ["Where"], ["Events", 1], ["Longest", 1], ["Total", 1], ["Impact", 1]], groups.map((item) => el("tr", {},
-        el("td", {}, item.name), el("td", { class: "where" }, where(item)), el("td", { class: "num" }, item.count.toLocaleString()),
+        el("td", {}, item.name), el("td", { class: "where" }, where(item)), el("td", { class: "num" }, eventCount(item.count, report)),
         el("td", { class: "num" }, short(item.longest_ms)), el("td", { class: "num" }, short(item.total_ms)), el("td", { class: "num" }, impact(item.total_ms, report))))),
       el("h3", {}, "Event list, newest first"),
       el("p", { class: "quiet" }, `Events shorter than 1 ms are counted above, but not listed one by one.${listed > events.length ? ` Shown are the latest ${events.length} of ${listed.toLocaleString()} below the level${live ? ". The report keeps up to 500" : ""}.` : ""}`),

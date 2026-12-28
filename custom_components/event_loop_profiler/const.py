@@ -3,7 +3,7 @@
 from typing import Final
 
 DOMAIN: Final = "event_loop_profiler"
-VERSION: Final = "0.2.2"
+VERSION: Final = "0.3.1"
 
 MODE_LIGHT: Final = "light"
 MODE_DEEP: Final = "deep"

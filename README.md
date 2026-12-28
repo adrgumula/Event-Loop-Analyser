@@ -20,10 +20,10 @@ Home Assistant does most of its work in one queue, the event loop. When one inte
 
 ## Requirements
 
-- Home Assistant 2026.11 or newer, on Linux
+- Home Assistant 2026.11 or newer
 - An administrator account, because only administrators can see the page
 
-It has been tested with Home Assistant 2026.12.1 in Docker. It has not been tested on Home Assistant OS yet.
+It has been tested with Home Assistant 2026.12.1 in Docker & HAOS
 
 ## Installation
 
@@ -83,8 +83,6 @@ A scan with no freezes is kept under **Earlier reports** only if Verbose was on.
 A separate thread checks the event loop five times per delay level. When the loop is busy, the thread asks it to answer and notes which code is running until it does. The time is then assigned to the integration found in that code.
 
 Deep mode and Verbose also time each task on the event loop. They do this by wrapping an internal function of Python, and put it back when the scan stops.
-
-On a cloud server, the watcher used about 0.3 to 0.6% of one processor core. A Raspberry Pi will use more.
 
 ## Limits
 
