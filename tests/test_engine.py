@@ -341,9 +341,13 @@ def test_unattributed_keeps_what_was_seen():
 async def test_repeated_compiled_freezes_are_all_found(slow):
     """The lock can be lost at any step of the watcher, not only while it waits."""
     numbers = [((index * 7919) % 600_011) / 7 for index in range(600_000)]
-    begin = time.monotonic()
-    slow.compiled(numbers)
-    level = (time.monotonic() - begin) / 2
+    # One run can be slow by chance, which would put the level above later runs.
+    runs = []
+    for _ in range(4):
+        begin = time.monotonic()
+        slow.compiled(numbers)
+        runs.append(time.monotonic() - begin)
+    level = min(runs) / 2
 
     async def work():
         for index in range(25):

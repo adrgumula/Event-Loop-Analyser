@@ -23,7 +23,16 @@ _MS = probatio.All(int, probatio.Range(min=MIN_THRESHOLD_MS, max=MAX_THRESHOLD_M
 @callback
 def async_register_commands(hass: HomeAssistant) -> None:
     """Register all commands."""
-    for command in (ws_status, ws_control, ws_settings, ws_report, ws_delete):
+    for command in (
+        ws_status,
+        ws_control,
+        ws_settings,
+        ws_report,
+        ws_delete,
+        ws_startup,
+        ws_startup_get,
+        ws_startup_delete,
+    ):
         websocket_api.async_register_command(hass, command)
 
 
@@ -78,6 +87,7 @@ async def ws_control(
         probatio.Optional("critical_ms"): _MS,
         probatio.Optional("resume_after_restart"): bool,
         probatio.Optional("verbose"): bool,
+        probatio.Optional("startup_times"): bool,
     }
 )
 @websocket_api.require_admin
@@ -126,3 +136,58 @@ async def ws_delete(
     manager = _manager(hass)
     await manager.async_delete_report(msg["report_id"])
     connection.send_result(msg["id"], manager.status())
+
+
+@websocket_api.websocket_command({probatio.Required("type"): f"{DOMAIN}/startup"})
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_startup(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Send how long each integration took to start, and the list of startups."""
+    manager = _manager(hass)
+    report = await manager.async_startup()
+    connection.send_result(
+        msg["id"],
+        {
+            "enabled": manager.settings["startup_times"],
+            "report": report,
+            "history": manager.startups.overview(),
+        },
+    )
+
+
+@websocket_api.websocket_command(
+    {
+        probatio.Required("type"): f"{DOMAIN}/startup_get",
+        probatio.Required("started"): str,
+    }
+)
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_startup_get(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Send one saved startup."""
+    if (item := _manager(hass).startups.get(msg["started"])) is None:
+        connection.send_error(
+            msg["id"], websocket_api.ERR_NOT_FOUND, "This startup no longer exists"
+        )
+        return
+    connection.send_result(msg["id"], item)
+
+
+@websocket_api.websocket_command(
+    {
+        probatio.Required("type"): f"{DOMAIN}/startup_delete",
+        probatio.Required("started"): str,
+    }
+)
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_startup_delete(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Delete one saved startup."""
+    await _manager(hass).startups.async_delete(msg["started"])
+    connection.send_result(msg["id"])

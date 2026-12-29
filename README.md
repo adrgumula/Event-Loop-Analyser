@@ -16,6 +16,7 @@ Home Assistant does most of its work in one queue, the event loop. When one inte
 - **Start, Pause and Stop:** live counters refresh every 5 seconds.
 - **Light and deep mode:** light mode can stay on. Deep mode looks closer, for up to 30 minutes.
 - **Verbose:** also records the events below your delay level.
+- **Startup (optional):** a second tab lists how many seconds each integration took to set up when Home Assistant last started, slowest first, and compares it with earlier startups.
 - **Reports:** save them as text or JSON, copy them into a bug report, or reopen any of the last 20.
 
 ## Requirements
@@ -78,6 +79,14 @@ In Verbose, every short event is counted and grouped by source. The latest 500 o
 
 A scan with no freezes is kept under **Earlier reports** only if Verbose was on.
 
+### Startup times
+
+Tick **Show startup times** in the **Startup** tab. It shows the times that Home Assistant measures itself, from before the first integration loads, so the last startup is there right away. Integrations start side by side, so the times add up to more than the whole startup. A long time is often spent waiting for a device or the internet, which does not freeze Home Assistant. Integrations that you add or reload later are not timed. The length of the whole startup and the progress while it runs need a Home Assistant version newer than 2026.11.
+
+While the box is ticked, the last 20 startups are saved. The list shows how much slower or faster each integration was than at the startup before. Choose **Compare** under **Earlier startups** to use another one.
+
+Add-ons on Home Assistant OS are not timed. They start outside Home Assistant, and it is not told how long they took.
+
 ## How it works
 
 A separate thread checks the event loop five times per delay level. When the loop is busy, the thread asks it to answer and notes which code is running until it does. The time is then assigned to the integration found in that code.
@@ -89,7 +98,7 @@ Deep mode and Verbose also time each task on the event loop. They do this by wra
 - Add-ons and other containers run outside the event loop. The report names the integration that was waiting for one, not the add-on itself.
 - In light mode without Verbose, freezes just above the delay level can be missed.
 - If several integrations share one long freeze, its time is split between them.
-- Startup is not watched. Scans begin when you press Start, or once Home Assistant has started.
+- Freezes during startup are not watched. Scans begin when you press Start, or once Home Assistant has started.
 
 ## Privacy
 

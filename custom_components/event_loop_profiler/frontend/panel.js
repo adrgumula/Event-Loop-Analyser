@@ -14,6 +14,19 @@ header { display: flex; align-items: center; gap: 8px; height: var(--header-heig
   color: var(--app-header-text-color, #fff); position: sticky; top: 0; z-index: 2; }
 h1 { font-size: 20px; font-weight: 400; margin: 0; }
 main { max-width: 960px; margin: 0 auto; padding: 16px; display: grid; gap: 16px; }
+[hidden] { display: none !important; }
+nav { display: flex; justify-content: center; gap: 8px; background: var(--card-background-color, #fff); border-bottom: 1px solid var(--divider-color, #e0e0e0); }
+nav button { min-height: 48px; border: 0; border-bottom: 2px solid transparent; border-radius: 0; color: var(--secondary-text-color, #616161); }
+nav button[aria-pressed=true] { border-bottom-color: var(--primary-color, #03a9f4); color: var(--primary-text-color, #212121); }
+nav button:focus-visible { outline-offset: -2px; }
+.tab { display: grid; gap: inherit; grid-template-columns: minmax(0, 1fr); } .tab > * { min-width: 0; }
+.big { font-size: 20px; font-weight: 500; }
+.progress { height: 8px; margin: 12px 0 4px; border-radius: 4px; overflow: hidden; background: var(--divider-color, #e0e0e0); }
+.progress div { height: 100%; background: var(--primary-color, #03a9f4); }
+.start { display: grid; grid-template-columns: 32px minmax(0, 1fr) auto; gap: 16px; align-items: center; min-height: 56px; padding: 8px 0; border-top: 1px solid var(--divider-color, #e0e0e0); }
+.start .icon { display: grid; place-items: center; width: 32px; height: 32px; color: var(--secondary-text-color, #616161); } .start img { width: 100%; height: 100%; object-fit: contain; }
+.start .num div + div { font-size: 12px; } .slower { color: var(--error-color, #db4437); } .faster { color: var(--success-color, #43a047); }
+.starts + .actions { margin-top: 8px; }
 .result { display: grid; gap: inherit; grid-template-columns: minmax(0, 1fr); }
 main > * { min-width: 0; }
 .card { background: var(--card-background-color, #fff); padding: 16px;
@@ -73,7 +86,7 @@ a { color: var(--primary-color, #03a9f4); }
 .counter b { font-size: 24px; line-height: 1.3; font-weight: 500; font-variant-numeric: tabular-nums; }
 .counter small { font-size: 12px; color: var(--secondary-text-color, #616161); }
 .check { display: flex; align-items: flex-start; gap: 8px; margin-top: 12px; padding: 4px 0; cursor: pointer; }
-.check input { margin: 3px 0 0; flex: none; width: 16px; height: 16px; } .check small { display: block; font-size: 12px; }
+.check.first { margin-top: 0; } .check input { margin: 3px 0 0; flex: none; width: 16px; height: 16px; } .check small { display: block; font-size: 12px; }
 .history.shown { box-shadow: inset 3px 0 var(--primary-color, #03a9f4); padding-left: 12px; }
 .result { scroll-margin-top: 72px; }
 .scroll { max-height: 420px; overflow: auto; margin: 8px 0 16px; border: 1px solid var(--divider-color, #e0e0e0); border-radius: 8px; }
@@ -151,6 +164,18 @@ function sorted(groups, { by, up }) {
   return [...groups].sort((a, b) => up ? a[field] - b[field] : b[field] - a[field]);
 }
 
+/** Seconds as the Startup tab shows them. */
+const startSeconds = (seconds) => seconds < 0.05 ? "<0.1 s" : seconds < 60 ? `${seconds.toFixed(1)} s` : duration(seconds * 1000);
+const TOP_STARTS = 10;
+
+/** How much slower or faster something was than before: +1.2 s. Below 0.1 s it is the same. */
+function change(now, before) {
+  const seconds = now - before;
+  if (Math.abs(seconds) < 0.1) return el("div", { class: "quiet" }, "same");
+  return el("div", { class: seconds > 0 ? "slower" : "faster" }, `${seconds > 0 ? "+" : "−"}${startSeconds(Math.abs(seconds))}`);
+}
+const INSTALLED = { os: "Home Assistant OS", supervised: "Home Assistant Supervised", container: "Docker container" };
+
 /** Every event that is listed one by one, newest first. */
 function allEvents(report) {
   const levels = LEVELS;
@@ -225,6 +250,11 @@ class EventLoopProfilerPanel extends HTMLElement {
     this.attachShadow({ mode: "open" });
     this._open = new Set();
     this._all = false;
+    this._tab = "loop";
+    this._startup = null;
+    this._allStarts = false;
+    this._startups = [];
+    this._compared = null;
     this._sort = { by: "Total", up: false };
     this._busy = false;
     this._error = "";
@@ -263,13 +293,166 @@ class EventLoopProfilerPanel extends HTMLElement {
     this.shadowRoot.replaceChildren(
       el("style", {}, STYLE),
       el("header", {}, this._menu, el("h1", {}, "Event Loop Profiler")),
-      el("main", {}, this._top, this._result, this._history),
+      this._nav = el("nav"),
+      el("main", {},
+        this._loopTab = el("div", { class: "tab" }, this._top, this._result, this._history),
+        this._startupTab = el("div", { class: "tab" })),
     );
+    this._startupDrawn = null;
+    this._showTab(this._tab);
     this._load(true);
     clearInterval(this._poll);
     this._poll = setInterval(() => {
-      if (!document.hidden && !this._busy) this._load(false);
+      if (document.hidden) return;
+      if (!this._busy) this._load(false);
+      if (this._tab === "startup") this._loadStartup();
     }, POLL_MS);
+  }
+
+  _showTab(tab) {
+    this._tab = tab;
+    const button = (name, key) => el("button", { "aria-pressed": String(key === tab), onclick: () => this._showTab(key) }, name);
+    const focused = this._nav.contains(this.shadowRoot.activeElement);
+    this._nav.replaceChildren(button("Event loop", "loop"), button("Startup", "startup"));
+    if (focused) this._nav.querySelector("[aria-pressed=true]").focus();
+    this._loopTab.hidden = tab !== "loop";
+    this._startupTab.hidden = tab !== "startup";
+    if (tab === "startup") {
+      this._drawStartup();
+      this._loadStartup();
+    }
+  }
+
+  async _loadStartup() {
+    try {
+      // The brand images need a token, which Home Assistant changes now and then.
+      const [startup, brands] = await Promise.all([
+        this._call("startup"),
+        this._hass.callWS({ type: "brands/access_token" }).catch(() => null),
+      ]);
+      this._startup = startup.report;
+      this._startupOn = startup.enabled;
+      this._startups = startup.history;
+      await this._loadCompared();
+      this._brandToken = brands?.token;
+      this._startupError = "";
+    } catch (err) {
+      this._startupError = err?.message || "Home Assistant does not answer";
+    }
+    this._drawStartup();
+  }
+
+  /** Get the startup to compare with: the chosen one, or else the one before this. */
+  async _loadCompared() {
+    const earlier = this._earlierStartups();
+    const wanted = (earlier.find((item) => item.started === this._chosen) || earlier[0])?.started;
+    if (!wanted) this._compared = null;
+    else if (this._compared?.started !== wanted) this._compared = await this._call("startup_get", { started: wanted });
+  }
+
+  _earlierStartups() {
+    return this._startup ? this._startups.filter((item) => item.started !== this._startup.started) : [];
+  }
+
+  /** Do something on the Startup tab, then show the new state or what went wrong. */
+  async _startupDo(work) {
+    let failed = "";
+    try {
+      await work();
+    } catch (err) {
+      failed = err?.message || "That did not work";
+    }
+    await this._loadStartup();
+    this._startupDrawn = null;
+    if (failed) this._startupError = failed;
+    this._drawStartup();
+  }
+
+  /** The integration's own icon, or a plain one when there is none. */
+  _icon(domain) {
+    const box = el("div", { class: "icon" });
+    const plain = () => el("ha-icon", { icon: "mdi:puzzle-outline" });
+    if (!this._brandToken) {
+      box.append(plain());
+      return box;
+    }
+    const names = this._hass.themes?.darkMode ? ["dark_icon.png", "icon.png"] : ["icon.png"];
+    const image = el("img", { alt: "", loading: "lazy" });
+    const next = () => {
+      const name = names.shift();
+      if (name) image.src = `/api/brands/integration/${encodeURIComponent(domain)}/${name}?token=${encodeURIComponent(this._brandToken)}&placeholder=no`;
+      else image.replaceWith(plain());
+    };
+    image.addEventListener("error", next);
+    box.append(image);
+    next();
+    return box;
+  }
+
+  /** How long each integration took when Home Assistant started. */
+  _drawStartup() {
+    const data = this._startup;
+    // Redraw only on a change, so that a tap or a selection is not lost.
+    const key = JSON.stringify([data, this._startups, this._compared?.started, this._startupOn, this._allStarts, this._startupError, Boolean(this._brandToken)]);
+    if (key === this._startupDrawn) return;
+    this._startupDrawn = key;
+    const error = this._startupError ? el("p", { class: "error", role: "alert" }, this._startupError) : null;
+    const toggle = this._startupOn === undefined ? null : el("div", { class: "card" },
+      el("label", { class: "check first" },
+        el("input", { type: "checkbox", checked: this._startupOn, onchange: (event) => this._startupDo(() => this._call("settings", { startup_times: event.target.checked })) }),
+        el("span", {}, "Show startup times", el("small", { class: "quiet" }, "Home Assistant measures them itself at every start, so this adds no load"))),
+      error);
+    if (!data) {
+      this._startupTab.replaceChildren(toggle || el("div", { class: "card" }, error || "Loading"));
+      return;
+    }
+    // Times are only final, and so only comparable, once the startup is over.
+    const compared = data.finished ? this._compared : null;
+    const before = new Map(compared?.integrations.map((item) => [item.domain, item.seconds]));
+    const when = (item) => new Date(item.started).toLocaleString();
+    const row = (item) => el("div", { class: "start" }, this._icon(item.domain),
+      el("div", {}, el("div", { class: "name" }, item.name), item.type ? el("div", { class: "quiet" }, typeOf(item)) : null),
+      el("div", { class: "num" }, el("div", {}, startSeconds(item.seconds)),
+        !compared ? null : before.has(item.domain) ? change(item.seconds, before.get(item.domain)) : el("div", { class: "quiet" }, "new")));
+    const list = data.integrations;
+    const shown = this._allStarts ? list : list.slice(0, TOP_STARTS);
+    const count = data.total === null ? "" : `${data.done} of ${plural(data.total, "integration")} set up`;
+    const cards = [toggle, el("div", { class: "card" },
+      el("h2", {}, data.finished ? "Last startup of Home Assistant" : "Home Assistant is starting"),
+      data.elapsed === null ? null : el("p", { class: "big" }, data.finished ? `Took ${startSeconds(data.elapsed)}` : `${startSeconds(data.elapsed)} so far`),
+      compared && data.elapsed !== null && compared.elapsed !== null
+        ? el("p", {}, `It took ${startSeconds(compared.elapsed)} on ${when(compared)}.`) : null,
+      el("p", { class: "quiet" }, [data.finished ? when(data) : "", `Home Assistant ${data.ha_version}`, count, INSTALLED[data.installation]].filter(Boolean).join(" · ")),
+      !data.finished && data.total ? el("div", { class: "progress" }, el("div", { style: `width: ${(100 * data.done) / data.total}%` })) : null,
+      data.failed.length ? el("p", { class: "error" }, `Could not be set up: ${data.failed.join(", ")}`) : null)];
+    if (data.active.length) cards.push(el("div", { class: "card" }, el("h2", {}, "Setting up now"), el("div", { class: "starts" }, data.active.map(row))));
+    cards.push(el("div", { class: "card" },
+      el("h2", {}, "Time to start, by integration"),
+      el("p", { class: "quiet" }, "Slowest first. Integrations start side by side, so the times add up to more than the whole startup. A long time is often spent waiting for a device or the internet."),
+      compared ? el("p", { class: "quiet" }, `The second number is the difference from the startup on ${when(compared)}.`) : null,
+      list.length ? el("div", { class: "starts" }, shown.map(row)) : el("p", {}, "No times yet."),
+      list.length > TOP_STARTS ? el("div", { class: "row actions" },
+        el("button", { onclick: () => { this._allStarts = !this._allStarts; this._drawStartup(); } },
+          this._allStarts ? `Show the slowest ${TOP_STARTS}` : `Show all ${list.length}`)) : null));
+    if (data.installation === "os" || data.installation === "supervised") {
+      cards.push(el("div", { class: "card" }, el("h2", {}, "Add-ons"),
+        el("p", { class: "quiet" }, "Add-ons are not timed. They start outside Home Assistant, and it is not told how long they took.")));
+    }
+    const earlier = this._earlierStartups();
+    if (earlier.length) {
+      cards.push(el("div", { class: "card" }, el("h2", {}, "Earlier startups"), earlier.map((item) => {
+        const active = item.started === this._compared?.started;
+        return el("div", { class: `history ${active ? "shown" : ""}` },
+          el("div", {}, el("div", {}, when(item)),
+            el("div", { class: "quiet" }, [item.elapsed === null ? "" : `Took ${startSeconds(item.elapsed)}`, item.slowest ? `slowest: ${item.slowest}` : "", `Home Assistant ${item.ha_version}`].filter(Boolean).join(", "))),
+          el("div", { class: "row" },
+            el("button", { disabled: active, onclick: () => this._startupDo(async () => { this._chosen = item.started; }) }, active ? "Compared" : "Compare"),
+            el("button", { onclick: () => {
+              if (confirm("Delete this startup?")) this._startupDo(() => this._call("startup_delete", { started: item.started }));
+            } }, "Delete")));
+      })));
+    }
+    this._startupTab.replaceChildren(...cards);
   }
 
   _call(type, data = {}) {

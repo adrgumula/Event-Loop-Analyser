@@ -55,6 +55,7 @@ from .deep import (
     EventLog,
     leading_groups,
 )
+from .startup import StartupHistory, async_startup_report
 from .watcher import Freeze, Watcher
 
 _LOGGER = logging.getLogger(__name__)
@@ -66,6 +67,7 @@ _DEFAULT_SETTINGS: dict[str, Any] = {
     "critical_ms": DEFAULT_CRITICAL_MS,
     "resume_after_restart": True,
     "verbose": False,
+    "startup_times": False,
 }
 
 _SECONDS = ("total", "longest")
@@ -85,6 +87,7 @@ class ProfilerManager:
         self._store: Store[dict[str, Any]] = Store(hass, 1, DOMAIN)
         self._lock = asyncio.Lock()
         self.settings = dict(_DEFAULT_SETTINGS)
+        self.startups = StartupHistory(hass)
         self.reports: list[dict[str, Any]] = []
         self.state = STATE_IDLE
         self.resume_wanted = False
@@ -113,6 +116,15 @@ class ProfilerManager:
                 self.settings[key] = data["settings"][key]
         self.reports = data.get("reports", [])
         self.resume_wanted = bool(data.get("running"))
+        await self.startups.async_load()
+
+    async def async_startup(self) -> dict[str, Any] | None:
+        """Report the last startup, and save it. Does nothing if this is off."""
+        if not self.settings["startup_times"]:
+            return None
+        report = await async_startup_report(self.hass)
+        await self.startups.async_add(report)
+        return report
 
     async def _async_save(self) -> None:
         await self._store.async_save(
@@ -221,6 +233,7 @@ class ProfilerManager:
     async def async_remove_data(self) -> None:
         """Delete everything that was saved."""
         await self._store.async_remove()
+        await self.startups.async_remove_data()
 
     async def async_shutdown(self) -> None:
         """Save a running session before Home Assistant stops."""

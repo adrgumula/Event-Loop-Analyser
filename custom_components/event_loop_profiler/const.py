@@ -3,7 +3,7 @@
 from typing import Final
 
 DOMAIN: Final = "event_loop_profiler"
-VERSION: Final = "0.3.2"
+VERSION: Final = "0.4.0"
 
 MODE_LIGHT: Final = "light"
 MODE_DEEP: Final = "deep"
@@ -20,6 +20,7 @@ MAX_THRESHOLD_MS: Final = 60_000
 
 DEEP_LIMIT_SECONDS: Final = 30 * 60
 MAX_REPORTS: Final = 20
+MAX_STARTUPS: Final = 20
 TOP_CAUSES: Final = 7
 
 PANEL_URL_PATH: Final = "event-loop-profiler"
